@@ -1,0 +1,1143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>States of India Travel Tracker</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <!-- D3.js (v7) & TopoJSON (v3) for accurate interactive map rendering -->
+    <script src="https://d3js.org/d3.v7.min.js"></script>
+    <script src="https://unpkg.com/topojson-client@3"></script>
+    <style>
+        :root {
+            --accent-color: #0d9488;      /* Teal-600 default */
+            --accent-hover: #0f766e;      /* Teal-700 */
+            --accent-light: #ccfbf1;      /* Teal-100 */
+            --accent-border: #14b8a6;     /* Teal-500 */
+            --unvisited-fill: #e2e8f0;    /* Slate-200 */
+            --unvisited-hover: #cbd5e1;   /* Slate-300 */
+            --stroke-color: #ffffff;
+        }
+
+        body {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            background-color: #f8fafc;
+            color: #0f172a;
+        }
+
+        /* Map SVG styling */
+        .region-path {
+            fill: var(--unvisited-fill);
+            stroke: var(--stroke-color);
+            stroke-width: 1px;
+            stroke-linejoin: round;
+            stroke-linecap: round;
+            cursor: pointer;
+            transition: fill 0.2s ease, stroke-width 0.15s ease, filter 0.15s ease;
+        }
+
+        .region-path:hover {
+            fill: var(--unvisited-hover);
+            filter: brightness(0.95);
+            stroke: #475569;
+            stroke-width: 1.5px;
+        }
+
+        .region-path.visited {
+            fill: var(--accent-color);
+        }
+
+        .region-path.visited:hover {
+            fill: var(--accent-hover);
+            stroke: #0f172a;
+            stroke-width: 1.5px;
+        }
+
+        /* Map state/UT name labels */
+        .region-label {
+            pointer-events: none;
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            font-weight: 700;
+            text-anchor: middle;
+            dominant-baseline: central;
+            fill: #1e293b;
+            stroke: rgba(255, 255, 255, 0.92);
+            stroke-width: 2.8px;
+            stroke-linejoin: round;
+            paint-order: stroke fill;
+            letter-spacing: 0.01em;
+            transition: fill 0.2s ease, stroke 0.2s ease, opacity 0.2s ease;
+        }
+
+        .region-label.visited {
+            fill: #ffffff;
+            stroke: rgba(15, 23, 42, 0.65);
+            stroke-width: 2.8px;
+        }
+
+        .region-label.tiny-region {
+            font-weight: 800;
+            letter-spacing: 0.02em;
+        }
+
+        #india-labels-group.labels-hidden {
+            opacity: 0;
+            pointer-events: none;
+        }
+
+        /* Subtle custom scrollbar for sidebar */
+        .custom-scrollbar::-webkit-scrollbar {
+            width: 6px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb {
+            background-color: #cbd5e1;
+            border-radius: 9999px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+            background-color: #94a3b8;
+        }
+
+        /* Floating Tooltip */
+        #map-tooltip {
+            pointer-events: none;
+            transition: opacity 0.12s ease, transform 0.12s ease;
+        }
+
+        /* Theme accent utility overrides */
+        .bg-accent { background-color: var(--accent-color); }
+        .bg-accent-light { background-color: var(--accent-light); }
+        .text-accent { color: var(--accent-color); }
+        .border-accent { border-color: var(--accent-color); }
+        .accent-checkbox { accent-color: var(--accent-color); }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+    <!-- Top Navigation / Header -->
+    <header class="bg-white border-b border-slate-200 sticky top-0 z-30">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3.5 flex flex-wrap items-center justify-between gap-3">
+            <!-- Brand -->
+            <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-xl bg-accent flex items-center justify-center text-white shadow-sm transition-colors duration-200">
+                    <!-- Inline SVG Map Pin Icon -->
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 21s-6-5.686-6-11a6 6 0 1112 0c0 5.314-6 11-6 11z"/>
+                        <circle cx="12" cy="10" r="2.2" fill="currentColor" stroke="none"/>
+                    </svg>
+                </div>
+                <div>
+                    <h1 class="text-lg sm:text-xl font-bold tracking-tight text-slate-900 leading-tight">
+                        States of India Travel Tracker
+                    </h1>
+                    <p class="text-xs text-slate-500 font-medium">
+                        Track all 28 States &amp; 8 Union Territories you've explored
+                    </p>
+                </div>
+            </div>
+
+            <!-- Theme Picker & Download Action -->
+            <div class="flex items-center flex-wrap gap-3">
+                <!-- Color Theme Selector -->
+                <div class="flex items-center gap-1.5 bg-slate-100 px-2.5 py-1.5 rounded-xl border border-slate-200" role="group" aria-label="Color theme selector">
+                    <span class="text-xs font-medium text-slate-500 mr-1 hidden sm:inline">Theme:</span>
+                    <button type="button" data-theme="teal" title="Teal" class="theme-btn w-6 h-6 rounded-full bg-teal-600 ring-2 ring-offset-2 ring-teal-600 transition-transform hover:scale-110 focus:outline-none"></button>
+                    <button type="button" data-theme="indigo" title="Indigo" class="theme-btn w-6 h-6 rounded-full bg-indigo-600 ring-offset-2 ring-indigo-600 transition-transform hover:scale-110 focus:outline-none"></button>
+                    <button type="button" data-theme="orange" title="Orange" class="theme-btn w-6 h-6 rounded-full bg-orange-500 ring-offset-2 ring-orange-500 transition-transform hover:scale-110 focus:outline-none"></button>
+                    <button type="button" data-theme="emerald" title="Emerald" class="theme-btn w-6 h-6 rounded-full bg-emerald-600 ring-offset-2 ring-emerald-600 transition-transform hover:scale-110 focus:outline-none"></button>
+                    <button type="button" data-theme="rose" title="Rose" class="theme-btn w-6 h-6 rounded-full bg-rose-600 ring-offset-2 ring-rose-600 transition-transform hover:scale-110 focus:outline-none"></button>
+                </div>
+
+                <!-- Download Map Button -->
+                <button id="btn-download" type="button" class="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold shadow-sm transition active:scale-95">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5 5-5M12 15V3"/>
+                    </svg>
+                    <span>Download PNG</span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Workspace -->
+    <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+
+            <!-- Left / Center Column: Interactive Map Card -->
+            <section class="lg:col-span-7 xl:col-span-8 flex flex-col gap-4">
+                <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden relative">
+                    <!-- Map Top Bar with Legend -->
+                    <div class="px-5 py-3.5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                        <div class="flex items-center gap-4 text-xs sm:text-sm font-medium text-slate-600">
+                            <div class="flex items-center gap-2">
+                                <span class="w-3.5 h-3.5 rounded-sm bg-accent inline-block transition-colors duration-200"></span>
+                                <span>Visited</span>
+                            </div>
+                            <div class="flex items-center gap-2">
+                                <span class="w-3.5 h-3.5 rounded-sm bg-slate-200 border border-slate-300 inline-block"></span>
+                                <span>Not Visited</span>
+                            </div>
+                        </div>
+                        <div class="flex items-center gap-3">
+                            <!-- Show Labels Toggle -->
+                            <button id="btn-toggle-labels" type="button" aria-pressed="true" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold border border-slate-200 bg-slate-100 text-slate-700 hover:bg-slate-200/70 transition active:scale-95">
+                                <svg id="icon-labels-on" class="w-3.5 h-3.5 text-accent" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/>
+                                    <circle cx="12" cy="12" r="3"/>
+                                </svg>
+                                <svg id="icon-labels-off" class="w-3.5 h-3.5 text-slate-400 hidden" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l18 18"/>
+                                </svg>
+                                <span id="labels-toggle-text">Labels: On</span>
+                            </button>
+                            <span class="text-xs text-slate-400 hidden sm:inline">Click any state or UT to toggle</span>
+                        </div>
+                    </div>
+
+                    <!-- Map Container -->
+                    <div id="map-container" class="relative w-full aspect-[4/4.3] sm:aspect-[4/3.8] max-h-[680px] bg-gradient-to-b from-slate-50/70 to-white flex items-center justify-center p-2 sm:p-4 select-none">
+                        <!-- Loading Indicator -->
+                        <div id="map-loader" class="absolute inset-0 flex flex-col items-center justify-center bg-white/90 z-10">
+                            <div class="w-12 h-12 rounded-full border-4 border-slate-200 border-t-teal-600 animate-spin mb-3" id="loader-spinner"></div>
+                            <p class="text-sm font-medium text-slate-600">Loading interactive map of India…</p>
+                            <p class="text-xs text-slate-400 mt-1">Fetching TopoJSON boundaries</p>
+                        </div>
+
+                        <!-- Error Fallback -->
+                        <div id="map-error" class="hidden absolute inset-0 flex-col items-center justify-center bg-white p-6 text-center z-10">
+                            <svg class="w-12 h-12 text-amber-500 mb-3" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v4m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/>
+                            </svg>
+                            <h3 class="text-base font-bold text-slate-800">Unable to load external map data</h3>
+                            <p class="text-sm text-slate-500 mt-1 max-w-sm">Please check your internet connection or try again. You can still track your states using the checklist on the right!</p>
+                            <button id="btn-retry-map" type="button" class="mt-4 px-4 py-2 rounded-xl bg-slate-900 text-white text-sm font-medium hover:bg-slate-800 transition">
+                                Retry Loading Map
+                            </button>
+                        </div>
+
+                        <!-- D3 SVG will be injected here -->
+                        <svg id="india-map" class="w-full h-full" preserveAspectRatio="xMidYMid meet"></svg>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Right Column: Progress Card & Searchable Sidebar List -->
+            <aside class="lg:col-span-5 xl:col-span-4 flex flex-col gap-5">
+
+                <!-- Progress Summary Card -->
+                <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5">
+                    <div class="flex items-start justify-between gap-3 mb-4">
+                        <div>
+                            <h2 class="text-sm font-semibold uppercase tracking-wider text-slate-500">Your Travel Progress</h2>
+                            <div class="flex items-baseline gap-2 mt-1">
+                                <span id="stat-total" class="text-3xl font-extrabold text-slate-900">0</span>
+                                <span class="text-sm font-medium text-slate-500">/ 36 visited</span>
+                            </div>
+                        </div>
+                        <div class="px-3 py-1.5 rounded-xl bg-accent-light text-accent font-bold text-lg transition-colors duration-200">
+                            <span id="stat-percent">0%</span>
+                        </div>
+                    </div>
+
+                    <!-- Visual Progress Bar -->
+                    <div class="w-full h-3 bg-slate-100 rounded-full overflow-hidden border border-slate-200/70">
+                        <div id="progress-bar" class="h-full bg-accent rounded-full transition-all duration-300 ease-out" style="width: 0%;"></div>
+                    </div>
+
+                    <!-- Breakdown: States vs Union Territories -->
+                    <div class="grid grid-cols-2 gap-3 mt-4 pt-4 border-t border-slate-100">
+                        <div class="bg-slate-50 rounded-xl p-3 border border-slate-100">
+                            <p class="text-xs font-medium text-slate-500">States Visited</p>
+                            <p class="text-lg font-bold text-slate-800 mt-0.5">
+                                <span id="stat-states">0</span> <span class="text-xs font-medium text-slate-400">/ 28</span>
+                            </p>
+                        </div>
+                        <div class="bg-slate-50 rounded-xl p-3 border border-slate-100">
+                            <p class="text-xs font-medium text-slate-500">Union Territories</p>
+                            <p class="text-lg font-bold text-slate-800 mt-0.5">
+                                <span id="stat-uts">0</span> <span class="text-xs font-medium text-slate-400">/ 8</span>
+                            </p>
+                        </div>
+                    </div>
+
+                    <!-- Quick Action Buttons -->
+                    <div class="grid grid-cols-2 gap-2.5 mt-4">
+                        <button id="btn-select-all" type="button" class="px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs sm:text-sm font-semibold transition active:scale-95">
+                            Select All
+                        </button>
+                        <button id="btn-clear-all" type="button" class="px-3 py-2 rounded-xl border border-rose-200 bg-rose-50/60 hover:bg-rose-100/70 text-rose-700 text-xs sm:text-sm font-semibold transition active:scale-95">
+                            Reset / Clear All
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Searchable / Filterable Sidebar List -->
+                <div class="bg-white rounded-2xl border border-slate-200 shadow-sm flex flex-col overflow-hidden max-h-[520px]">
+                    <div class="p-4 border-b border-slate-100 space-y-3">
+                        <!-- Search Input -->
+                        <div class="relative">
+                            <svg class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                <circle cx="11" cy="11" r="7"/>
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35"/>
+                            </svg>
+                            <input
+                                id="search-input"
+                                type="text"
+                                placeholder="Search state or union territory…"
+                                class="w-full pl-9 pr-3 py-2 text-sm rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-slate-300 transition"
+                            >
+                        </div>
+
+                        <!-- Filter Pills -->
+                        <div class="flex items-center gap-1.5 bg-slate-100 p-1 rounded-xl" role="tablist">
+                            <button type="button" data-filter="all" class="filter-btn flex-1 py-1.5 rounded-lg text-xs font-semibold bg-white text-slate-900 shadow-sm transition">
+                                All (36)
+                            </button>
+                            <button type="button" data-filter="visited" class="filter-btn flex-1 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 transition">
+                                Visited
+                            </button>
+                            <button type="button" data-filter="unvisited" class="filter-btn flex-1 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 transition">
+                                Not Visited
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Scrollable Checklist -->
+                    <div id="regions-list" class="flex-1 overflow-y-auto custom-scrollbar divide-y divide-slate-100 px-2 py-1">
+                        <!-- Rendered dynamically via JS -->
+                    </div>
+                </div>
+            </aside>
+        </div>
+    </main>
+
+    <!-- Floating Hover Tooltip -->
+    <div id="map-tooltip" class="fixed z-50 hidden px-3 py-2 rounded-xl bg-slate-900/95 text-white text-xs shadow-lg border border-slate-700/80 backdrop-blur-sm">
+        <p id="tooltip-name" class="font-bold text-sm leading-tight"></p>
+        <p id="tooltip-meta" class="text-slate-300 mt-0.5 flex items-center gap-1.5">
+            <span id="tooltip-dot" class="w-2 h-2 rounded-full inline-block"></span>
+            <span id="tooltip-status"></span>
+        </p>
+    </div>
+
+    <!-- Custom Toast Notification -->
+    <div id="toast" class="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 hidden px-4 py-2.5 rounded-xl bg-slate-900 text-white text-sm font-medium shadow-xl transition-all duration-200">
+    </div>
+
+    <!-- Footer -->
+    <footer class="border-t border-slate-200 bg-white mt-8 py-4">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500">
+            <p>Your selections are saved automatically in your browser's local storage.</p>
+            <p>Ready for GitHub Pages · Single-file HTML</p>
+        </div>
+    </footer>
+
+    <script>
+        /**
+         * Canonical list of all 28 States and 8 Union Territories of India.
+         */
+        const INDIA_REGIONS = [
+            // 28 States
+            { id: "Andhra Pradesh", name: "Andhra Pradesh", type: "State" },
+            { id: "Arunachal Pradesh", name: "Arunachal Pradesh", type: "State" },
+            { id: "Assam", name: "Assam", type: "State" },
+            { id: "Bihar", name: "Bihar", type: "State" },
+            { id: "Chhattisgarh", name: "Chhattisgarh", type: "State" },
+            { id: "Goa", name: "Goa", type: "State" },
+            { id: "Gujarat", name: "Gujarat", type: "State" },
+            { id: "Haryana", name: "Haryana", type: "State" },
+            { id: "Himachal Pradesh", name: "Himachal Pradesh", type: "State" },
+            { id: "Jharkhand", name: "Jharkhand", type: "State" },
+            { id: "Karnataka", name: "Karnataka", type: "State" },
+            { id: "Kerala", name: "Kerala", type: "State" },
+            { id: "Madhya Pradesh", name: "Madhya Pradesh", type: "State" },
+            { id: "Maharashtra", name: "Maharashtra", type: "State" },
+            { id: "Manipur", name: "Manipur", type: "State" },
+            { id: "Meghalaya", name: "Meghalaya", type: "State" },
+            { id: "Mizoram", name: "Mizoram", type: "State" },
+            { id: "Nagaland", name: "Nagaland", type: "State" },
+            { id: "Odisha", name: "Odisha", type: "State" },
+            { id: "Punjab", name: "Punjab", type: "State" },
+            { id: "Rajasthan", name: "Rajasthan", type: "State" },
+            { id: "Sikkim", name: "Sikkim", type: "State" },
+            { id: "Tamil Nadu", name: "Tamil Nadu", type: "State" },
+            { id: "Telangana", name: "Telangana", type: "State" },
+            { id: "Tripura", name: "Tripura", type: "State" },
+            { id: "Uttar Pradesh", name: "Uttar Pradesh", type: "State" },
+            { id: "Uttarakhand", name: "Uttarakhand", type: "State" },
+            { id: "West Bengal", name: "West Bengal", type: "State" },
+            // 8 Union Territories
+            { id: "Andaman and Nicobar Islands", name: "Andaman and Nicobar Islands", type: "UT" },
+            { id: "Chandigarh", name: "Chandigarh", type: "UT" },
+            { id: "Dadra and Nagar Haveli and Daman and Diu", name: "Dadra and Nagar Haveli and Daman and Diu", type: "UT" },
+            { id: "Delhi", name: "Delhi", type: "UT" },
+            { id: "Jammu and Kashmir", name: "Jammu and Kashmir", type: "UT" },
+            { id: "Ladakh", name: "Ladakh", type: "UT" },
+            { id: "Lakshadweep", name: "Lakshadweep", type: "UT" },
+            { id: "Puducherry", name: "Puducherry", type: "UT" }
+        ].sort((a, b) => a.name.localeCompare(b.name));
+
+        const REGION_MAP = new Map(INDIA_REGIONS.map(r => [r.id, r]));
+
+        /**
+         * Color Theme Definitions
+         */
+        const THEMES = {
+            teal:    { main: "#0d9488", hover: "#0f766e", light: "#ccfbf1", border: "#14b8a6" },
+            indigo:  { main: "#4f46e5", hover: "#4338ca", light: "#e0e7ff", border: "#6366f1" },
+            orange:  { main: "#f97316", hover: "#ea580c", light: "#ffedd5", border: "#fb923c" },
+            emerald: { main: "#059669", hover: "#047857", light: "#d1fae5", border: "#10b981" },
+            rose:    { main: "#e11d48", hover: "#be123c", light: "#ffe4e6", border: "#f43f5e" }
+        };
+
+        /**
+         * Short, crisp display labels for states/UTs on the map.
+         */
+        const REGION_SHORT_LABELS = {
+            "Andaman and Nicobar Islands": "A&N",
+            "Andhra Pradesh": "Andhra\nPradesh",
+            "Arunachal Pradesh": "Arunachal",
+            "Dadra and Nagar Haveli and Daman and Diu": "DN&DD",
+            "Delhi": "DL",
+            "Chandigarh": "CH",
+            "Goa": "Goa",
+            "Himachal Pradesh": "Himachal",
+            "Jammu and Kashmir": "J&K",
+            "Lakshadweep": "LD",
+            "Madhya Pradesh": "Madhya\nPradesh",
+            "Maharashtra": "Maharashtra",
+            "Puducherry": "PY",
+            "Sikkim": "SK",
+            "Tamil Nadu": "Tamil\nNadu",
+            "Uttar Pradesh": "Uttar\nPradesh",
+            "Uttarakhand": "Uttarakhand",
+            "West Bengal": "West\nBengal"
+        };
+
+        const TINY_REGIONS = new Set([
+            "Goa",
+            "Sikkim",
+            "Delhi",
+            "Chandigarh",
+            "Dadra and Nagar Haveli and Daman and Diu",
+            "Puducherry",
+            "Lakshadweep",
+            "Andaman and Nicobar Islands"
+        ]);
+
+        /**
+         * Small centroid offsets [dx, dy] to keep crowded labels neatly separated.
+         */
+        const LABEL_OFFSETS = {
+            "Sikkim": [0, -2],
+            "Tripura": [0, 4],
+            "Mizoram": [2, 2],
+            "Manipur": [4, 0],
+            "Nagaland": [4, -1],
+            "Meghalaya": [0, 1],
+            "Assam": [6, -4],
+            "Goa": [-14, 0],
+            "Delhi": [12, -2],
+            "Chandigarh": [-14, -4],
+            "Dadra and Nagar Haveli and Daman and Diu": [-18, 2],
+            "Puducherry": [18, 2],
+            "Lakshadweep": [0, -10],
+            "Andaman and Nicobar Islands": [16, 0],
+            "Haryana": [-4, 2],
+            "Punjab": [-4, 0],
+            "West Bengal": [-4, 8]
+        };
+
+        /**
+         * Application State
+         */
+        const STORAGE_KEY = "india_travel_tracker_v1";
+        const THEME_STORAGE_KEY = "india_travel_tracker_theme";
+        const LABELS_STORAGE_KEY = "india_travel_tracker_labels";
+
+        let visitedSet = new Set();
+        let currentFilter = "all";
+        let searchQuery = "";
+        let currentTheme = "teal";
+        let showLabels = true;
+        let mapLoaded = false;
+
+        // DOM Elements
+        const tooltip = document.getElementById("map-tooltip");
+        const tooltipName = document.getElementById("tooltip-name");
+        const tooltipStatus = document.getElementById("tooltip-status");
+        const tooltipDot = document.getElementById("tooltip-dot");
+        const regionsListEl = document.getElementById("regions-list");
+        const searchInput = document.getElementById("search-input");
+        const mapLoader = document.getElementById("map-loader");
+        const mapError = document.getElementById("map-error");
+        const toastEl = document.getElementById("toast");
+
+        /**
+         * Normalize region names from external TopoJSON/GeoJSON sources to match our canonical IDs.
+         */
+        function normalizeRegionName(rawName) {
+            if (!rawName) return null;
+            const n = rawName.toString().trim().toLowerCase()
+                .replace(/&/g, "and")
+                .replace(/[^a-z\s]/g, "")
+                .replace(/\s+/g, " ");
+
+            // Direct exact match
+            for (const r of INDIA_REGIONS) {
+                const target = r.name.toLowerCase().replace(/[^a-z\s]/g, "").replace(/\s+/g, " ");
+                if (n === target) return r.id;
+            }
+
+            // Common historical / alternate aliases in GeoJSON datasets
+            const aliases = {
+                "orissa": "Odisha",
+                "uttaranchal": "Uttarakhand",
+                "nct of delhi": "Delhi",
+                "national capital territory of delhi": "Delhi",
+                "andaman and nicobar": "Andaman and Nicobar Islands",
+                "andaman nicobar": "Andaman and Nicobar Islands",
+                "andaman nicobar islands": "Andaman and Nicobar Islands",
+                "dadra and nagar haveli": "Dadra and Nagar Haveli and Daman and Diu",
+                "daman and diu": "Dadra and Nagar Haveli and Daman and Diu",
+                "dadra and nagar haveli and daman and diu": "Dadra and Nagar Haveli and Daman and Diu",
+                "dadar and nagar haveli": "Dadra and Nagar Haveli and Daman and Diu",
+                "jammu kashmir": "Jammu and Kashmir",
+                "pondicherry": "Puducherry",
+                "telengana": "Telangana",
+                "arunanchal pradesh": "Arunachal Pradesh",
+                "chhatisgarh": "Chhattisgarh",
+                "lakshadweep islands": "Lakshadweep",
+                "west bangal": "West Bengal"
+            };
+
+            if (aliases[n]) return aliases[n];
+
+            // Partial fallback match
+            for (const r of INDIA_REGIONS) {
+                const target = r.name.toLowerCase();
+                if (n.includes(target) || target.includes(n)) return r.id;
+            }
+
+            return null;
+        }
+
+        /**
+         * Load / Save LocalStorage
+         */
+        function loadState() {
+            try {
+                const saved = localStorage.getItem(STORAGE_KEY);
+                if (saved) {
+                    const parsed = JSON.parse(saved);
+                    if (Array.isArray(parsed)) {
+                        visitedSet = new Set(parsed.filter(id => REGION_MAP.has(id)));
+                    }
+                }
+                const savedTheme = localStorage.getItem(THEME_STORAGE_KEY);
+                if (savedTheme && THEMES[savedTheme]) {
+                    currentTheme = savedTheme;
+                }
+                const savedLabels = localStorage.getItem(LABELS_STORAGE_KEY);
+                if (savedLabels !== null) {
+                    showLabels = savedLabels === "true";
+                }
+            } catch (e) {
+                console.warn("Could not read from localStorage:", e);
+            }
+        }
+
+        function updateLabelsToggleUI() {
+            const btn = document.getElementById("btn-toggle-labels");
+            const textEl = document.getElementById("labels-toggle-text");
+            const iconOn = document.getElementById("icon-labels-on");
+            const iconOff = document.getElementById("icon-labels-off");
+            const labelsGroup = document.getElementById("india-labels-group");
+
+            if (btn) btn.setAttribute("aria-pressed", showLabels ? "true" : "false");
+            if (textEl) textEl.textContent = showLabels ? "Labels: On" : "Labels: Off";
+            if (iconOn) iconOn.classList.toggle("hidden", !showLabels);
+            if (iconOff) iconOff.classList.toggle("hidden", showLabels);
+            if (labelsGroup) labelsGroup.classList.toggle("labels-hidden", !showLabels);
+        }
+
+        function toggleLabels() {
+            showLabels = !showLabels;
+            updateLabelsToggleUI();
+            try {
+                localStorage.setItem(LABELS_STORAGE_KEY, showLabels ? "true" : "false");
+            } catch (e) {}
+        }
+
+        function saveState() {
+            try {
+                localStorage.setItem(STORAGE_KEY, JSON.stringify([...visitedSet]));
+            } catch (e) {
+                console.warn("Could not save to localStorage:", e);
+            }
+        }
+
+        /**
+         * Toast Helper (no alert() used)
+         */
+        let toastTimer = null;
+        function showToast(message) {
+            toastEl.textContent = message;
+            toastEl.classList.remove("hidden");
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => {
+                toastEl.classList.add("hidden");
+            }, 2400);
+        }
+
+        /**
+         * Apply Color Theme
+         */
+        function applyTheme(themeKey) {
+            const theme = THEMES[themeKey] || THEMES.teal;
+            currentTheme = themeKey;
+            const root = document.documentElement;
+            root.style.setProperty("--accent-color", theme.main);
+            root.style.setProperty("--accent-hover", theme.hover);
+            root.style.setProperty("--accent-light", theme.light);
+            root.style.setProperty("--accent-border", theme.border);
+
+            // Update theme button active ring
+            document.querySelectorAll(".theme-btn").forEach(btn => {
+                if (btn.dataset.theme === themeKey) {
+                    btn.classList.add("ring-2");
+                } else {
+                    btn.classList.remove("ring-2");
+                }
+            });
+
+            // Update loader spinner color
+            const spinner = document.getElementById("loader-spinner");
+            if (spinner) spinner.style.borderTopColor = theme.main;
+
+            try {
+                localStorage.setItem(THEME_STORAGE_KEY, themeKey);
+            } catch (e) {}
+        }
+
+        /**
+         * Toggle a region's visited state
+         */
+        function toggleRegion(regionId) {
+            if (!REGION_MAP.has(regionId)) return;
+            if (visitedSet.has(regionId)) {
+                visitedSet.delete(regionId);
+            } else {
+                visitedSet.add(regionId);
+            }
+            saveState();
+            updateUI();
+        }
+
+        /**
+         * Update Map styling, Progress Stats, and Sidebar List
+         */
+        function updateUI() {
+            // 1. Update SVG Map paths & labels
+            d3.selectAll(".region-path")
+                .classed("visited", function() {
+                    const id = d3.select(this).attr("data-region-id");
+                    return visitedSet.has(id);
+                });
+
+            d3.selectAll(".region-label")
+                .classed("visited", function() {
+                    const id = d3.select(this).attr("data-region-id");
+                    return visitedSet.has(id);
+                });
+
+            // 2. Update Progress Stats
+            let statesVisited = 0;
+            let utsVisited = 0;
+
+            visitedSet.forEach(id => {
+                const r = REGION_MAP.get(id);
+                if (r) {
+                    if (r.type === "State") statesVisited++;
+                    else utsVisited++;
+                }
+            });
+
+            const totalVisited = statesVisited + utsVisited;
+            const pct = Math.round((totalVisited / INDIA_REGIONS.length) * 100);
+
+            document.getElementById("stat-states").textContent = statesVisited;
+            document.getElementById("stat-uts").textContent = utsVisited;
+            document.getElementById("stat-total").textContent = totalVisited;
+            document.getElementById("stat-percent").textContent = `${pct}%`;
+            document.getElementById("progress-bar").style.width = `${pct}%`;
+
+            // 3. Render Sidebar List
+            renderSidebarList();
+        }
+
+        /**
+         * Render searchable & filterable checklist in sidebar
+         */
+        function renderSidebarList() {
+            const q = searchQuery.trim().toLowerCase();
+
+            const filtered = INDIA_REGIONS.filter(r => {
+                const isVisited = visitedSet.has(r.id);
+                if (currentFilter === "visited" && !isVisited) return false;
+                if (currentFilter === "unvisited" && isVisited) return false;
+                if (q && !r.name.toLowerCase().includes(q) && !r.type.toLowerCase().includes(q)) return false;
+                return true;
+            });
+
+            if (filtered.length === 0) {
+                regionsListEl.innerHTML = `
+                    <div class="py-10 text-center text-slate-400 text-sm">
+                        No matching states or UTs found.
+                    </div>
+                `;
+                return;
+            }
+
+            regionsListEl.innerHTML = filtered.map(r => {
+                const checked = visitedSet.has(r.id);
+                const badgeClass = r.type === "UT"
+                    ? "bg-amber-50 text-amber-700 border-amber-200/70"
+                    : "bg-slate-100 text-slate-500 border-slate-200/70";
+                return `
+                    <label class="flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl cursor-pointer hover:bg-slate-50 transition select-none ${checked ? "bg-slate-50/70" : ""}">
+                        <div class="flex items-center gap-3 min-w-0">
+                            <input
+                                type="checkbox"
+                                class="w-4 h-4 rounded accent-checkbox cursor-pointer flex-shrink-0"
+                                data-region-id="${r.id}"
+                                ${checked ? "checked" : ""}
+                            >
+                            <span class="text-sm font-medium ${checked ? "text-slate-900" : "text-slate-700"} truncate">
+                                ${r.name}
+                            </span>
+                        </div>
+                        <span class="text-[10px] font-semibold uppercase tracking-wide px-2 py-0.5 rounded-md border flex-shrink-0 ${badgeClass}">
+                            ${r.type === "UT" ? "UT" : "State"}
+                        </span>
+                    </label>
+                `;
+            }).join("");
+
+            // Attach checkbox listeners
+            regionsListEl.querySelectorAll('input[type="checkbox"]').forEach(cb => {
+                cb.addEventListener("change", (e) => {
+                    const id = e.target.getAttribute("data-region-id");
+                    toggleRegion(id);
+                });
+            });
+        }
+
+        /**
+         * Fetch & Render the India TopoJSON/GeoJSON map using D3.js
+         * Uses fallback CDN sources for maximum GitHub Pages reliability.
+         */
+        async function loadAndRenderMap() {
+            mapLoader.classList.remove("hidden");
+            mapError.classList.add("hidden");
+            mapError.classList.remove("flex");
+
+            const sources = [
+                "https://cdn.jsdelivr.net/gh/udit-001/india-maps-data@main/topojson/india.json",
+                "https://cdn.jsdelivr.net/gh/geohacker/india@master/state/india_telengana.geojson",
+                "https://unpkg.com/india-atlas@0.0.1/states.json"
+            ];
+
+            let geoData = null;
+
+            for (const url of sources) {
+                try {
+                    const res = await fetch(url);
+                    if (!res.ok) continue;
+                    const json = await res.json();
+
+                    if (json.type === "Topology") {
+                        const objectKey = Object.keys(json.objects)[0];
+                        geoData = topojson.feature(json, json.objects[objectKey]);
+                    } else if (json.type === "FeatureCollection") {
+                        geoData = json;
+                    }
+
+                    if (geoData && geoData.features && geoData.features.length >= 28) {
+                        break;
+                    }
+                } catch (err) {
+                    console.warn("Map source failed:", url, err);
+                }
+            }
+
+            if (!geoData || !geoData.features) {
+                mapLoader.classList.add("hidden");
+                mapError.classList.remove("hidden");
+                mapError.classList.add("flex");
+                return;
+            }
+
+            renderD3Map(geoData);
+            mapLoader.classList.add("hidden");
+            mapLoaded = true;
+            updateUI();
+        }
+
+        /**
+         * Extract human-readable name property from various GeoJSON schemas.
+         */
+        function extractFeatureName(properties) {
+            if (!properties) return "";
+            return (
+                properties.st_nm ||
+                properties.NAME_1 ||
+                properties.name ||
+                properties.STATE ||
+                properties.state_name ||
+                properties.stname ||
+                ""
+            );
+        }
+
+        /**
+         * Build the SVG paths via D3.js geoMercator projection fitted to viewport.
+         */
+        function renderD3Map(geoData) {
+            const width = 800;
+            const height = 860;
+
+            const svg = d3.select("#india-map")
+                .attr("viewBox", `0 0 ${width} ${height}`);
+
+            svg.selectAll("*").remove();
+
+            const projection = d3.geoMercator().fitExtent(
+                [[24, 24], [width - 24, height - 24]],
+                geoData
+            );
+
+            const pathGenerator = d3.geoPath().projection(projection);
+
+            const g = svg.append("g").attr("id", "india-regions-group");
+
+            g.selectAll("path")
+                .data(geoData.features)
+                .enter()
+                .append("path")
+                .attr("d", pathGenerator)
+                .attr("class", "region-path")
+                .attr("data-region-id", d => {
+                    const raw = extractFeatureName(d.properties);
+                    return normalizeRegionName(raw) || raw;
+                })
+                .attr("data-display-name", d => {
+                    const raw = extractFeatureName(d.properties);
+                    const norm = normalizeRegionName(raw);
+                    return norm ? REGION_MAP.get(norm).name : raw;
+                })
+                .on("click", function(event, d) {
+                    const id = d3.select(this).attr("data-region-id");
+                    if (REGION_MAP.has(id)) {
+                        toggleRegion(id);
+                        updateTooltipContent(id);
+                    }
+                })
+                .on("mouseenter", function(event, d) {
+                    const id = d3.select(this).attr("data-region-id");
+                    const fallbackName = d3.select(this).attr("data-display-name");
+                    updateTooltipContent(id, fallbackName);
+                    tooltip.classList.remove("hidden");
+                    moveTooltip(event);
+                    this.parentNode.appendChild(this);
+                })
+                .on("mousemove", function(event) {
+                    moveTooltip(event);
+                })
+                .on("mouseleave", function() {
+                    tooltip.classList.add("hidden");
+                });
+
+            // Render crisp region name labels at geographic centroids
+            const labelsGroup = svg.append("g")
+                .attr("id", "india-labels-group")
+                .classed("labels-hidden", !showLabels);
+
+            // Deduplicate multi-feature regions (keep the largest polygon centroid)
+            const labelCandidates = new Map();
+            geoData.features.forEach(d => {
+                const raw = extractFeatureName(d.properties);
+                const id = normalizeRegionName(raw) || raw;
+                const area = pathGenerator.area(d);
+                if (!labelCandidates.has(id) || area > labelCandidates.get(id).area) {
+                    labelCandidates.set(id, { feature: d, area, raw });
+                }
+            });
+
+            labelCandidates.forEach(({ feature, raw }, id) => {
+                const centroid = pathGenerator.centroid(feature);
+                if (!centroid || Number.isNaN(centroid[0]) || Number.isNaN(centroid[1])) return;
+
+                const offset = LABEL_OFFSETS[id] || [0, 0];
+                const x = centroid[0] + offset[0];
+                const y = centroid[1] + offset[1];
+
+                const isTiny = TINY_REGIONS.has(id);
+                const displayName = REGION_SHORT_LABELS[id] || (REGION_MAP.has(id) ? REGION_MAP.get(id).name : raw);
+                const lines = displayName.split("\n");
+                const fontSize = isTiny ? 8.2 : (lines.length > 1 ? 8.5 : 9.4);
+
+                const textEl = labelsGroup.append("text")
+                    .attr("class", `region-label${isTiny ? " tiny-region" : ""}`)
+                    .attr("data-region-id", id)
+                    .attr("x", x)
+                    .attr("y", y)
+                    .style("font-size", `${fontSize}px`);
+
+                if (lines.length === 1) {
+                    textEl.text(lines[0]);
+                } else {
+                    const lineHeight = fontSize * 1.15;
+                    const startY = y - ((lines.length - 1) * lineHeight) / 2;
+                    lines.forEach((line, idx) => {
+                        textEl.append("tspan")
+                            .attr("x", x)
+                            .attr("y", startY + idx * lineHeight)
+                            .text(line);
+                    });
+                }
+            });
+
+            updateLabelsToggleUI();
+        }
+
+        function updateTooltipContent(regionId, fallbackName) {
+            const region = REGION_MAP.get(regionId);
+            const name = region ? region.name : (fallbackName || "Unknown");
+            const typeLabel = region ? (region.type === "UT" ? "Union Territory" : "State") : "";
+            const isVisited = visitedSet.has(regionId);
+            const theme = THEMES[currentTheme] || THEMES.teal;
+
+            tooltipName.textContent = name;
+            tooltipStatus.textContent = `${typeLabel ? typeLabel + " · " : ""}${isVisited ? "Visited" : "Not Visited"}`;
+            tooltipDot.style.backgroundColor = isVisited ? theme.main : "#94a3b8";
+        }
+
+        function moveTooltip(event) {
+            const padding = 14;
+            let x = event.clientX + padding;
+            let y = event.clientY + padding;
+
+            const rect = tooltip.getBoundingClientRect();
+            if (x + rect.width > window.innerWidth - 10) {
+                x = event.clientX - rect.width - padding;
+            }
+            if (y + rect.height > window.innerHeight - 10) {
+                y = event.clientY - rect.height - padding;
+            }
+
+            tooltip.style.left = `${x}px`;
+            tooltip.style.top = `${y}px`;
+        }
+
+        /**
+         * Export current SVG map to a crisp PNG file using HTML5 Canvas.
+         */
+        function downloadMapAsPNG() {
+            const svgEl = document.getElementById("india-map");
+            if (!mapLoaded || !svgEl || !svgEl.innerHTML.trim()) {
+                showToast("Map is still loading. Please try again in a moment.");
+                return;
+            }
+
+            const theme = THEMES[currentTheme] || THEMES.teal;
+            const clone = svgEl.cloneNode(true);
+
+            // Inline computed fill/stroke colors so the exported SVG renders identically on Canvas
+            clone.querySelectorAll(".region-path").forEach(path => {
+                const isVisited = path.classList.contains("visited");
+                path.setAttribute("fill", isVisited ? theme.main : "#e2e8f0");
+                path.setAttribute("stroke", "#ffffff");
+                path.setAttribute("stroke-width", "1.2");
+                path.setAttribute("stroke-linejoin", "round");
+            });
+
+            // Inline label styles or remove labels if toggled off
+            const clonedLabelsGroup = clone.querySelector("#india-labels-group");
+            if (clonedLabelsGroup) {
+                if (!showLabels) {
+                    clonedLabelsGroup.remove();
+                } else {
+                    clonedLabelsGroup.classList.remove("labels-hidden");
+                    clonedLabelsGroup.querySelectorAll(".region-label").forEach(label => {
+                        const isVisited = label.classList.contains("visited");
+                        const isTiny = label.classList.contains("tiny-region");
+                        label.setAttribute("font-family", "Inter, Arial, sans-serif");
+                        label.setAttribute("font-weight", isTiny ? "800" : "700");
+                        label.setAttribute("text-anchor", "middle");
+                        label.setAttribute("dominant-baseline", "central");
+                        label.setAttribute("fill", isVisited ? "#ffffff" : "#1e293b");
+                        label.setAttribute("stroke", isVisited ? "rgba(15, 23, 42, 0.65)" : "rgba(255, 255, 255, 0.92)");
+                        label.setAttribute("stroke-width", "2.8");
+                        label.setAttribute("stroke-linejoin", "round");
+                        label.setAttribute("paint-order", "stroke fill");
+                    });
+                }
+            }
+
+            const canvasWidth = 1200;
+            const canvasHeight = 1400;
+            const mapWidth = 1100;
+            const mapHeight = 1180;
+
+            clone.setAttribute("width", mapWidth);
+            clone.setAttribute("height", mapHeight);
+
+            const serializer = new XMLSerializer();
+            const svgString = serializer.serializeToString(clone);
+            const svgBlob = new Blob([svgString], { type: "image/svg+xml;charset=utf-8" });
+            const url = URL.createObjectURL(svgBlob);
+
+            const img = new Image();
+            img.onload = function() {
+                const canvas = document.createElement("canvas");
+                canvas.width = canvasWidth;
+                canvas.height = canvasHeight;
+                const ctx = canvas.getContext("2d");
+
+                // Clean white background
+                ctx.fillStyle = "#ffffff";
+                ctx.fillRect(0, 0, canvasWidth, canvasHeight);
+
+                // Title
+                ctx.fillStyle = "#0f172a";
+                ctx.font = "bold 42px Inter, Arial, sans-serif";
+                ctx.textAlign = "center";
+                ctx.fillText("My India Travel Map", canvasWidth / 2, 72);
+
+                // Subtitle stats
+                const total = visitedSet.size;
+                const pct = Math.round((total / INDIA_REGIONS.length) * 100);
+                ctx.fillStyle = "#475569";
+                ctx.font = "500 24px Inter, Arial, sans-serif";
+                ctx.fillText(`${total} of 36 States & Union Territories Visited (${pct}%)`, canvasWidth / 2, 112);
+
+                // Draw map
+                ctx.drawImage(img, (canvasWidth - mapWidth) / 2, 140, mapWidth, mapHeight);
+
+                // Legend at bottom
+                const legendY = canvasHeight - 48;
+                ctx.fillStyle = theme.main;
+                ctx.fillRect(canvasWidth / 2 - 170, legendY - 18, 22, 22);
+                ctx.fillStyle = "#334155";
+                ctx.font = "600 20px Inter, Arial, sans-serif";
+                ctx.textAlign = "left";
+                ctx.fillText("Visited", canvasWidth / 2 - 138, legendY);
+
+                ctx.fillStyle = "#e2e8f0";
+                ctx.fillRect(canvasWidth / 2 + 20, legendY - 18, 22, 22);
+                ctx.fillStyle = "#334155";
+                ctx.fillText("Not Visited", canvasWidth / 2 + 52, legendY);
+
+                URL.revokeObjectURL(url);
+
+                // Trigger download
+                const pngUrl = canvas.toDataURL("image/png");
+                const link = document.createElement("a");
+                link.download = `my-india-travel-map-${total}-of-36.png`;
+                link.href = pngUrl;
+                document.body.appendChild(link);
+                link.click();
+                document.body.removeChild(link);
+
+                showToast("Map downloaded as PNG!");
+            };
+            img.onerror = function() {
+                URL.revokeObjectURL(url);
+                showToast("Failed to export map image.");
+            };
+            img.src = url;
+        }
+
+        /**
+         * Event Listeners
+         */
+        function bindEvents() {
+            // Theme switcher buttons
+            document.querySelectorAll(".theme-btn").forEach(btn => {
+                btn.addEventListener("click", () => {
+                    applyTheme(btn.dataset.theme);
+                });
+            });
+
+            // Filter buttons
+            document.querySelectorAll(".filter-btn").forEach(btn => {
+                btn.addEventListener("click", () => {
+                    currentFilter = btn.dataset.filter;
+                    document.querySelectorAll(".filter-btn").forEach(b => {
+                        if (b === btn) {
+                            b.classList.add("bg-white", "text-slate-900", "shadow-sm");
+                            b.classList.remove("text-slate-600");
+                        } else {
+                            b.classList.remove("bg-white", "text-slate-900", "shadow-sm");
+                            b.classList.add("text-slate-600");
+                        }
+                    });
+                    renderSidebarList();
+                });
+            });
+
+            // Search input
+            searchInput.addEventListener("input", (e) => {
+                searchQuery = e.target.value;
+                renderSidebarList();
+            });
+
+            // Select All
+            document.getElementById("btn-select-all").addEventListener("click", () => {
+                INDIA_REGIONS.forEach(r => visitedSet.add(r.id));
+                saveState();
+                updateUI();
+                showToast("Selected all 36 States & Union Territories");
+            });
+
+            // Clear All
+            document.getElementById("btn-clear-all").addEventListener("click", () => {
+                if (visitedSet.size === 0) return;
+                visitedSet.clear();
+                saveState();
+                updateUI();
+                showToast("Cleared all selections");
+            });
+
+            // Download PNG
+            document.getElementById("btn-download").addEventListener("click", downloadMapAsPNG);
+
+            // Toggle Labels
+            document.getElementById("btn-toggle-labels").addEventListener("click", toggleLabels);
+
+            // Retry Map
+            document.getElementById("btn-retry-map").addEventListener("click", loadAndRenderMap);
+        }
+
+        /**
+         * Initialize App
+         */
+        document.addEventListener("DOMContentLoaded", () => {
+            loadState();
+            applyTheme(currentTheme);
+            updateLabelsToggleUI();
+            bindEvents();
+            updateUI();
+            loadAndRenderMap();
+        });
+    </script>
+</body>
+</html>
